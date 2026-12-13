@@ -18,4 +18,4 @@ L'application permet de :
 - Ajouter des produits
 - Modifier les produits
 - Supprimer les produits
-- Pour chaque produit, il est possible d'ajouter autant de photos que nécessaire
+- Pour chaque produit, il est possible d'ajouter autant de photos que nécessaireDemo CI/CD
