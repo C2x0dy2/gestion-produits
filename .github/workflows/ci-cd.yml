@@ -1,0 +1,74 @@
+name: CI/CD gestion-produits
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  APP_IMAGE: c2x0dy18/gestion-produits-app
+  DB_IMAGE: c2x0dy18/gestion-produits-db
+
+jobs:
+  build:
+    name: Build et push des images Docker
+    runs-on: ubuntu-latest
+    steps:
+      - name: Recuperer le code
+        uses: actions/checkout@v4
+
+      - name: Connexion a Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build et push image PHP
+        uses: docker/build-push-action@v6
+        with:
+          context: ./php
+          push: true
+          tags: |
+            ${{ env.APP_IMAGE }}:${{ github.sha }}
+            ${{ env.APP_IMAGE }}:latest
+
+      - name: Build et push image MySQL
+        uses: docker/build-push-action@v6
+        with:
+          context: ./database
+          push: true
+          tags: |
+            ${{ env.DB_IMAGE }}:${{ github.sha }}
+            ${{ env.DB_IMAGE }}:latest
+
+  deploy:
+    name: Deploiement sur Kubernetes
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Recuperer le code
+        uses: actions/checkout@v4
+
+      - name: Creer un cluster Kubernetes (kind)
+        uses: helm/kind-action@v1
+
+      - name: Utiliser les images de ce commit
+        run: |
+          sed -i "s|gestion-produits-app:1.0|gestion-produits-app:${GITHUB_SHA}|g; s|gestion-produits-db:1.0|gestion-produits-db:${GITHUB_SHA}|g" k8s/Deployment.yaml
+          grep "image:" k8s/Deployment.yaml
+
+      - name: Deployer
+        run: kubectl apply -f k8s/
+
+      - name: Attendre que les pods soient prets
+        run: |
+          kubectl rollout status deployment/db --timeout=300s
+          kubectl rollout status deployment/gestion-produits-app --timeout=300s
+          kubectl get deployments,pods,svc,pvc -o wide
+
+      - name: Tester l'application
+        run: |
+          sleep 20
+          kubectl port-forward svc/gestion-produits-app 8080:80 &
+          sleep 5
+          curl -sf -o /dev/null -w "Code HTTP : %{http_code}\n" http://localhost:8080
